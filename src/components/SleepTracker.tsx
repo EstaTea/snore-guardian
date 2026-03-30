@@ -3,6 +3,16 @@ import { motion } from "framer-motion";
 import { Moon, Square } from "lucide-react";
 import SoundWave from "./SoundWave";
 import { SleepData, SleepCyclePoint, SnoreEvent, SleepStage } from "@/types/sleep";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 interface SleepTrackerProps {
   onStop: (data: SleepData) => void;
