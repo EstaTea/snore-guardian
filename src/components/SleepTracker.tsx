@@ -340,6 +340,22 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
           <p className="text-muted-foreground text-sm">点击停止</p>
         </motion.div>
       )}
+      <AlertDialog open={batteryDialog.open} onOpenChange={(open) => setBatteryDialog((prev) => ({ ...prev, open }))}>
+        <AlertDialogContent className="glass border-border">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-foreground">电量提醒</AlertDialogTitle>
+            <AlertDialogDescription className="text-muted-foreground">
+              {batteryDialog.message}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction onClick={() => { setBatteryDialog({ open: false, message: "" }); doStartTracking(); }}>
+              继续检测
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 };
