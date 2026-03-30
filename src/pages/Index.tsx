@@ -47,7 +47,7 @@ const Index = () => {
       {showNav && (
         <div className="fixed bottom-0 left-0 right-0 max-w-md mx-auto z-50">
           <div className="glass border-t border-border/50 flex">
-            <NavBtn icon={<Moon className="w-5 h-5" />} label="睡眠监测" active={page === "tracker"} onClick={() => setPage("tracker")} />
+            <NavBtn icon={<Moon className="w-5 h-5" />} label="睡眠监测" active={false} onClick={() => setPage("tracker")} />
             <NavBtn icon={<Clock className="w-5 h-5" />} label="睡眠历史" active={page === "sleepHistory"} onClick={() => setPage("sleepHistory")} />
             <NavBtn icon={<Volume2 className="w-5 h-5" />} label="鼾声记录" active={page === "snoreHistory"} onClick={() => setPage("snoreHistory")} />
           </div>
