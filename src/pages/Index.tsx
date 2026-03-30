@@ -37,7 +37,7 @@ const Index = () => {
     }
   };
 
-  const showNav = page !== "report" && page !== "tracker";
+  const showNav = page !== "report";
 
   return (
     <div className="min-h-screen">
