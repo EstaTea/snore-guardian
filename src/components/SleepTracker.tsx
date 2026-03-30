@@ -3,6 +3,16 @@ import { motion } from "framer-motion";
 import { Moon, Square } from "lucide-react";
 import SoundWave from "./SoundWave";
 import { SleepData, SleepCyclePoint, SnoreEvent, SleepStage } from "@/types/sleep";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 interface SleepTrackerProps {
   onStop: (data: SleepData) => void;
@@ -24,6 +34,7 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
   const [soundLevel, setSoundLevel] = useState(0);
   const [currentDb, setCurrentDb] = useState(0);
   const [snoreCount, setSnoreCount] = useState(0);
+  const [batteryDialog, setBatteryDialog] = useState<{ open: boolean; message: string }>({ open: false, message: "" });
   const startTimeRef = useRef<number>(0);
   const cyclesRef = useRef<SleepCyclePoint[]>([]);
   const snoreEventsRef = useRef<SnoreEvent[]>([]);
@@ -195,14 +206,14 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
     rafRef.current = requestAnimationFrame(processAudio);
   }, [detectSnore, inferSleepStage]);
 
-  const startTracking = async () => {
+  const doStartTracking = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
       const ctx = new AudioContext();
       const source = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
-      analyser.fftSize = 1024; // Higher resolution for better frequency analysis
+      analyser.fftSize = 1024;
       source.connect(analyser);
       analyserRef.current = analyser;
       startTimeRef.current = Date.now();
@@ -216,6 +227,27 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
     } catch {
       alert("请允许麦克风访问权限以开始睡眠监测");
     }
+  };
+
+  const startTracking = async () => {
+    try {
+      const battery = await (navigator as any).getBattery?.();
+      if (battery) {
+        const level = battery.level * 100;
+        const charging = battery.charging;
+        if (!charging && level <= 20) {
+          setBatteryDialog({ open: true, message: `手机电量仅剩 ${Math.round(level)}%，电量过低可能导致监测中断，是否继续？` });
+          return;
+        }
+        if (!charging) {
+          setBatteryDialog({ open: true, message: "手机未充电，长时间睡眠监测可能耗尽电量，是否继续？" });
+          return;
+        }
+      }
+    } catch {
+      // Battery API not supported, proceed directly
+    }
+    doStartTracking();
   };
 
   const stopTracking = () => {
@@ -308,6 +340,22 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
           <p className="text-muted-foreground text-sm">点击停止</p>
         </motion.div>
       )}
+      <AlertDialog open={batteryDialog.open} onOpenChange={(open) => setBatteryDialog((prev) => ({ ...prev, open }))}>
+        <AlertDialogContent className="glass border-border">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-foreground">电量提醒</AlertDialogTitle>
+            <AlertDialogDescription className="text-muted-foreground">
+              {batteryDialog.message}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>取消</AlertDialogCancel>
+            <AlertDialogAction onClick={() => { setBatteryDialog({ open: false, message: "" }); doStartTracking(); }}>
+              继续检测
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 };
