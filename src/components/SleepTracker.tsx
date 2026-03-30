@@ -206,14 +206,14 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
     rafRef.current = requestAnimationFrame(processAudio);
   }, [detectSnore, inferSleepStage]);
 
-  const startTracking = async () => {
+  const doStartTracking = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
       const ctx = new AudioContext();
       const source = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
-      analyser.fftSize = 1024; // Higher resolution for better frequency analysis
+      analyser.fftSize = 1024;
       source.connect(analyser);
       analyserRef.current = analyser;
       startTimeRef.current = Date.now();
@@ -227,6 +227,27 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
     } catch {
       alert("请允许麦克风访问权限以开始睡眠监测");
     }
+  };
+
+  const startTracking = async () => {
+    try {
+      const battery = await (navigator as any).getBattery?.();
+      if (battery) {
+        const level = battery.level * 100;
+        const charging = battery.charging;
+        if (!charging && level <= 20) {
+          setBatteryDialog({ open: true, message: `手机电量仅剩 ${Math.round(level)}%，电量过低可能导致监测中断，是否继续？` });
+          return;
+        }
+        if (!charging) {
+          setBatteryDialog({ open: true, message: "手机未充电，长时间睡眠监测可能耗尽电量，是否继续？" });
+          return;
+        }
+      }
+    } catch {
+      // Battery API not supported, proceed directly
+    }
+    doStartTracking();
   };
 
   const stopTracking = () => {
