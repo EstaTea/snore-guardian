@@ -34,6 +34,7 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
   const [soundLevel, setSoundLevel] = useState(0);
   const [currentDb, setCurrentDb] = useState(0);
   const [snoreCount, setSnoreCount] = useState(0);
+  const [batteryDialog, setBatteryDialog] = useState<{ open: boolean; message: string }>({ open: false, message: "" });
   const startTimeRef = useRef<number>(0);
   const cyclesRef = useRef<SleepCyclePoint[]>([]);
   const snoreEventsRef = useRef<SnoreEvent[]>([]);
