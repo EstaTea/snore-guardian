@@ -37,16 +37,14 @@ const Index = () => {
     }
   };
 
-  // Hide bottom nav during tracker (it has its own full-screen UI) and report (has its own tabs)
-  const showNav = page === "sleepHistory" || page === "snoreHistory" || page === "tracker";
-  const hideNavDuringTracking = page === "tracker";
+  const showNav = page !== "report" && page !== "tracker";
 
   return (
     <div className="min-h-screen">
       {renderContent()}
 
       {/* Global Bottom Nav */}
-      {showNav && !hideNavDuringTracking && (
+      {showNav && (
         <div className="fixed bottom-0 left-0 right-0 max-w-md mx-auto z-50">
           <div className="glass border-t border-border/50 flex">
             <NavBtn icon={<Moon className="w-5 h-5" />} label="睡眠监测" active={page === "tracker"} onClick={() => setPage("tracker")} />
