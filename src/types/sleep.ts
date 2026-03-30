@@ -1,7 +1,17 @@
+export type SleepStage = "awake" | "n1" | "n2" | "n3" | "n4" | "rem";
+
 export interface SleepCyclePoint {
   time: number;
-  stage: "awake" | "light" | "deep" | "rem";
+  stage: SleepStage;
   db: number;
+}
+
+export interface SnoreEvent {
+  time: number;
+  durationMs: number;
+  avgDb: number;
+  maxDb: number;
+  type: "mild" | "moderate" | "severe";
 }
 
 export interface SleepData {
@@ -9,6 +19,7 @@ export interface SleepData {
   endTime: number;
   duration: number; // seconds
   cycles: SleepCyclePoint[];
+  snoreEvents: SnoreEvent[];
   snoreCount: number;
   avgSnoreDb: number;
   maxSnoreDb: number;

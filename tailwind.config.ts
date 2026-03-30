@@ -48,8 +48,10 @@ export default {
           foreground: "hsl(var(--card-foreground))",
         },
         sleep: {
-          deep: "hsl(var(--sleep-deep))",
-          light: "hsl(var(--sleep-light))",
+          n1: "hsl(var(--sleep-n1))",
+          n2: "hsl(var(--sleep-n2))",
+          n3: "hsl(var(--sleep-n3))",
+          n4: "hsl(var(--sleep-n4))",
           rem: "hsl(var(--sleep-rem))",
           awake: "hsl(var(--sleep-awake))",
         },

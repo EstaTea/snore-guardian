@@ -38,8 +38,10 @@ All colors MUST be HSL.
 
     --radius: 1rem;
 
-    --sleep-deep: 250 70% 50%;
-    --sleep-light: 200 70% 60%;
+    --sleep-n1: 200 60% 65%;
+    --sleep-n2: 210 70% 55%;
+    --sleep-n3: 240 70% 50%;
+    --sleep-n4: 260 80% 40%;
     --sleep-rem: 280 60% 55%;
     --sleep-awake: 38 92% 55%;
     --snore: 15 80% 55%;

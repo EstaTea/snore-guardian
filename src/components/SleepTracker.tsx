@@ -2,10 +2,20 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { motion } from "framer-motion";
 import { Moon, Square } from "lucide-react";
 import SoundWave from "./SoundWave";
-import { SleepData, SleepCyclePoint } from "@/types/sleep";
+import { SleepData, SleepCyclePoint, SnoreEvent, SleepStage } from "@/types/sleep";
 
 interface SleepTrackerProps {
   onStop: (data: SleepData) => void;
+}
+
+// Snore detection state
+interface SnoreDetectionState {
+  isSnoring: boolean;
+  snoreStartTime: number;
+  snoreDbs: number[];
+  // Ring buffer for periodicity detection
+  recentPeaks: number[]; // timestamps of recent sound peaks
+  silenceFrames: number; // consecutive quiet frames
 }
 
 const SleepTracker = ({ onStop }: SleepTrackerProps) => {
@@ -16,10 +26,19 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
   const [snoreCount, setSnoreCount] = useState(0);
   const startTimeRef = useRef<number>(0);
   const cyclesRef = useRef<SleepCyclePoint[]>([]);
-  const snoreDbsRef = useRef<number[]>([]);
+  const snoreEventsRef = useRef<SnoreEvent[]>([]);
+  const snoreDetRef = useRef<SnoreDetectionState>({
+    isSnoring: false,
+    snoreStartTime: 0,
+    snoreDbs: [],
+    recentPeaks: [],
+    silenceFrames: 0,
+  });
   const analyserRef = useRef<AnalyserNode | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const rafRef = useRef<number>(0);
+  // Smoothed noise history for sleep staging
+  const noiseHistoryRef = useRef<number[]>([]);
 
   const formatTime = (seconds: number) => {
     const h = Math.floor(seconds / 3600);
@@ -29,9 +48,127 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
   };
 
   const getDbFromLevel = (level: number) => {
-    // Map 0-1 level to roughly 20-80 dB range
     return Math.round(20 + level * 60);
   };
+
+  /**
+   * Snore detection using spectral analysis:
+   * 1. Fundamental frequency 100-500Hz (human snoring range)
+   * 2. Harmonic structure (snoring produces harmonics, noise doesn't)
+   * 3. Periodicity (snoring follows breathing cycle 3-6 seconds)
+   * 4. Duration (individual snore 0.5-3 seconds)
+   */
+  const detectSnore = useCallback((freqData: Uint8Array, sampleRate: number, db: number) => {
+    const det = snoreDetRef.current;
+    const now = Date.now();
+    const binCount = freqData.length;
+    const freqPerBin = (sampleRate / 2) / binCount;
+
+    // 1. Extract snore frequency band (100-500Hz)
+    const snoreLowBin = Math.floor(100 / freqPerBin);
+    const snoreHighBin = Math.min(Math.ceil(500 / freqPerBin), binCount - 1);
+    const snoreBand = freqData.slice(snoreLowBin, snoreHighBin + 1);
+    const snoreBandAvg = snoreBand.reduce((a, b) => a + b, 0) / snoreBand.length;
+
+    // 2. Compare with high frequency band (2000Hz+) - snoring has low freq dominance
+    const highBin = Math.floor(2000 / freqPerBin);
+    const highBand = freqData.slice(highBin);
+    const highBandAvg = highBand.length > 0 ? highBand.reduce((a, b) => a + b, 0) / highBand.length : 0;
+
+    // 3. Check for harmonic structure in snore band
+    // Find peaks in the snore frequency range
+    let peakCount = 0;
+    for (let i = 1; i < snoreBand.length - 1; i++) {
+      if (snoreBand[i] > snoreBand[i - 1] && snoreBand[i] > snoreBand[i + 1] && snoreBand[i] > 40) {
+        peakCount++;
+      }
+    }
+    const hasHarmonics = peakCount >= 2;
+
+    // 4. Low-to-high frequency ratio (snoring > 2.0)
+    const freqRatio = highBandAvg > 0 ? snoreBandAvg / highBandAvg : snoreBandAvg;
+
+    // 5. Is this frame snore-like?
+    const isSnoreFrame = db > 35 && snoreBandAvg > 30 && freqRatio > 1.8 && hasHarmonics;
+
+    if (isSnoreFrame) {
+      det.silenceFrames = 0;
+      if (!det.isSnoring) {
+        det.isSnoring = true;
+        det.snoreStartTime = now;
+        det.snoreDbs = [db];
+      } else {
+        det.snoreDbs.push(db);
+      }
+    } else {
+      det.silenceFrames++;
+      // If we were snoring and now 10+ quiet frames (~170ms), end the snore event
+      if (det.isSnoring && det.silenceFrames > 10) {
+        const durationMs = now - det.snoreStartTime;
+        // Valid snore: 0.3-4 seconds
+        if (durationMs >= 300 && durationMs <= 4000 && det.snoreDbs.length > 3) {
+          const avgDb = Math.round(det.snoreDbs.reduce((a, b) => a + b, 0) / det.snoreDbs.length);
+          const maxDb = Math.max(...det.snoreDbs);
+
+          // 6. Periodicity check: was there a recent snore event within breathing cycle (3-8s)?
+          const recentSnoreTime = det.recentPeaks[det.recentPeaks.length - 1];
+          const timeSinceLast = recentSnoreTime ? now - recentSnoreTime : Infinity;
+          // First snore or within breathing cycle range
+          const isPeriodic = !recentSnoreTime || (timeSinceLast > 2000 && timeSinceLast < 10000);
+
+          if (isPeriodic || det.recentPeaks.length === 0) {
+            const type: SnoreEvent["type"] = maxDb > 60 ? "severe" : maxDb > 45 ? "moderate" : "mild";
+            snoreEventsRef.current.push({ time: det.snoreStartTime, durationMs, avgDb, maxDb, type });
+            setSnoreCount((prev) => prev + 1);
+            det.recentPeaks.push(now);
+            // Keep last 10 peaks
+            if (det.recentPeaks.length > 10) det.recentPeaks.shift();
+          }
+        }
+        det.isSnoring = false;
+        det.snoreDbs = [];
+      }
+    }
+  }, []);
+
+  /**
+   * Sleep stage inference from ambient sound patterns:
+   * - N1 (drowsy): Irregular sound, occasional movements, moderate level
+   * - N2 (light sleep): Regular low sound, occasional brief peaks
+   * - N3 (deep sleep): Very quiet, minimal variation
+   * - N4 (deepest): Near silence, lowest variance
+   * - REM: Slightly more irregular than N3/N4, occasional twitches
+   * - Awake: High/irregular sound levels
+   */
+  const inferSleepStage = useCallback((normalized: number, db: number): SleepStage => {
+    const history = noiseHistoryRef.current;
+    history.push(normalized);
+    // Keep last 60 samples (~1 minute at 1/sec effective rate via 30s cycle points)
+    if (history.length > 60) history.shift();
+
+    // Calculate variance over recent history
+    const recent = history.slice(-20);
+    const mean = recent.reduce((a, b) => a + b, 0) / recent.length;
+    const variance = recent.reduce((a, b) => a + (b - mean) ** 2, 0) / recent.length;
+
+    // Time since start (deeper stages come later)
+    const elapsed = (Date.now() - startTimeRef.current) / 1000 / 60; // minutes
+
+    if (normalized > 0.4 || variance > 0.02) return "awake";
+    if (normalized > 0.2 || variance > 0.01) return "n1";
+
+    // After 15+ minutes, can enter deeper stages
+    if (elapsed > 15) {
+      if (normalized < 0.03 && variance < 0.001) return "n4";
+      if (normalized < 0.06 && variance < 0.002) return "n3";
+    }
+
+    // REM: low level but slightly more variable than deep sleep
+    if (variance > 0.003 && normalized < 0.15) return "rem";
+
+    // Default to N2 for moderate quietness
+    return "n2";
+  }, []);
 
   const processAudio = useCallback(() => {
     if (!analyserRef.current) return;
@@ -43,35 +180,20 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
     const db = getDbFromLevel(normalized);
     setCurrentDb(db);
 
-    // Snore detection: sustained sound above 40dB with low frequency emphasis
-    if (db > 40) {
-      // Check low frequency dominance (snoring signature)
-      const lowFreq = data.slice(0, Math.floor(data.length * 0.15));
-      const lowAvg = lowFreq.reduce((a, b) => a + b, 0) / lowFreq.length;
-      const highFreq = data.slice(Math.floor(data.length * 0.5));
-      const highAvg = highFreq.reduce((a, b) => a + b, 0) / highFreq.length;
-      if (lowAvg > highAvg * 1.5 && db > 35) {
-        snoreDbsRef.current.push(db);
-        setSnoreCount((prev) => prev + 1);
-      }
-    }
+    // Snore detection with spectral analysis
+    const sampleRate = analyserRef.current.context.sampleRate;
+    detectSnore(data, sampleRate, db);
 
     // Record sleep cycle point every 30 seconds
     const now = Date.now();
     const lastPoint = cyclesRef.current[cyclesRef.current.length - 1];
     if (!lastPoint || now - lastPoint.time > 30000) {
-      // Infer sleep stage from noise level
-      let stage: "awake" | "light" | "deep" | "rem";
-      if (normalized > 0.5) stage = "awake";
-      else if (normalized > 0.2) stage = "light";
-      else if (normalized > 0.08) stage = "rem";
-      else stage = "deep";
-
+      const stage = inferSleepStage(normalized, db);
       cyclesRef.current.push({ time: now, stage, db });
     }
 
     rafRef.current = requestAnimationFrame(processAudio);
-  }, []);
+  }, [detectSnore, inferSleepStage]);
 
   const startTracking = async () => {
     try {
@@ -80,12 +202,14 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
       const ctx = new AudioContext();
       const source = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
-      analyser.fftSize = 256;
+      analyser.fftSize = 1024; // Higher resolution for better frequency analysis
       source.connect(analyser);
       analyserRef.current = analyser;
       startTimeRef.current = Date.now();
       cyclesRef.current = [];
-      snoreDbsRef.current = [];
+      snoreEventsRef.current = [];
+      snoreDetRef.current = { isSnoring: false, snoreStartTime: 0, snoreDbs: [], recentPeaks: [], silenceFrames: 0 };
+      noiseHistoryRef.current = [];
       setIsTracking(true);
       setSnoreCount(0);
       rafRef.current = requestAnimationFrame(processAudio);
@@ -102,19 +226,20 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
     cancelAnimationFrame(rafRef.current);
 
     const duration = Math.floor((Date.now() - startTimeRef.current) / 1000);
-    const avgSnoreDb =
-      snoreDbsRef.current.length > 0
-        ? Math.round(snoreDbsRef.current.reduce((a, b) => a + b, 0) / snoreDbsRef.current.length)
-        : 0;
+    const allSnoreDbs = snoreEventsRef.current.map((e) => e.avgDb);
+    const avgSnoreDb = allSnoreDbs.length > 0
+      ? Math.round(allSnoreDbs.reduce((a, b) => a + b, 0) / allSnoreDbs.length)
+      : 0;
 
     onStop({
       startTime: startTimeRef.current,
       endTime: Date.now(),
       duration,
       cycles: cyclesRef.current,
-      snoreCount,
+      snoreEvents: snoreEventsRef.current,
+      snoreCount: snoreEventsRef.current.length,
       avgSnoreDb,
-      maxSnoreDb: snoreDbsRef.current.length > 0 ? Math.max(...snoreDbsRef.current) : 0,
+      maxSnoreDb: allSnoreDbs.length > 0 ? Math.max(...allSnoreDbs) : 0,
     });
   };
 
