@@ -47,6 +47,13 @@ export default {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
         },
+        sleep: {
+          deep: "hsl(var(--sleep-deep))",
+          light: "hsl(var(--sleep-light))",
+          rem: "hsl(var(--sleep-rem))",
+          awake: "hsl(var(--sleep-awake))",
+        },
+        snore: "hsl(var(--snore))",
         sidebar: {
           DEFAULT: "hsl(var(--sidebar-background))",
           foreground: "hsl(var(--sidebar-foreground))",
