@@ -1,7 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Moon, Square, AlarmClock, Bell, BellOff } from "lucide-react";
+import { Moon, Square, AlarmClock, Bell, BellOff, Volume2, VolumeX, CloudRain, Waves, TreePine, Wind, Music, Timer } from "lucide-react";
 import SoundWave from "./SoundWave";
+import { Slider } from "@/components/ui/slider";
 import { SleepData, SleepCyclePoint, SnoreEvent, SleepStage } from "@/types/sleep";
 import {
   AlertDialog,
@@ -30,8 +31,26 @@ interface AlarmConfig {
   enabled: boolean;
   targetHour: number;
   targetMinute: number;
-  windowMinutes: number; // wake window before alarm (e.g. 30 = wake anytime in last 30min before alarm if light sleep)
+  windowMinutes: number;
 }
+
+type AmbientSound = "none" | "whiteNoise" | "rain" | "ocean" | "forest" | "wind";
+
+const AMBIENT_SOUNDS: { id: AmbientSound; label: string; icon: React.ReactNode }[] = [
+  { id: "whiteNoise", label: "白噪音", icon: <Music className="w-5 h-5" /> },
+  { id: "rain", label: "雨声", icon: <CloudRain className="w-5 h-5" /> },
+  { id: "ocean", label: "海浪", icon: <Waves className="w-5 h-5" /> },
+  { id: "forest", label: "森林", icon: <TreePine className="w-5 h-5" /> },
+  { id: "wind", label: "微风", icon: <Wind className="w-5 h-5" /> },
+];
+
+const TIMER_OPTIONS = [
+  { value: 0, label: "不限时" },
+  { value: 15, label: "15分钟" },
+  { value: 30, label: "30分钟" },
+  { value: 45, label: "45分钟" },
+  { value: 60, label: "1小时" },
+];
 
 const SleepTracker = ({ onStop }: SleepTrackerProps) => {
   const [isTracking, setIsTracking] = useState(false);
@@ -42,13 +61,15 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
   const [batteryDialog, setBatteryDialog] = useState<{ open: boolean; message: string }>({ open: false, message: "" });
   const [alarmRinging, setAlarmRinging] = useState(false);
 
+  // Ambient sound state
+  const [ambientSound, setAmbientSound] = useState<AmbientSound>("none");
+  const [ambientVolume, setAmbientVolume] = useState(0.5);
+  const [ambientTimer, setAmbientTimer] = useState(0);
+
   // Alarm settings
   const [alarm, setAlarm] = useState<AlarmConfig>(() => {
-    const tomorrow = new Date();
-    tomorrow.setDate(tomorrow.getDate() + 1);
     return { enabled: false, targetHour: 7, targetMinute: 0, windowMinutes: 30 };
   });
-  const [showAlarmSetup, setShowAlarmSetup] = useState(false);
 
   const startTimeRef = useRef<number>(0);
   const cyclesRef = useRef<SleepCyclePoint[]>([]);
@@ -59,6 +80,10 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
   const rafRef = useRef<number>(0);
   const noiseHistoryRef = useRef<number[]>([]);
   const alarmAudioRef = useRef<AudioContext | null>(null);
+  const ambientCtxRef = useRef<AudioContext | null>(null);
+  const ambientGainRef = useRef<GainNode | null>(null);
+  const ambientNodesRef = useRef<AudioScheduledSourceNode[]>([]);
+  const ambientTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const alarmTriggeredRef = useRef(false);
 
   const formatTime = (seconds: number) => {
@@ -70,7 +95,191 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
 
   const getDbFromLevel = (level: number) => Math.round(20 + level * 60);
 
-  // --- Snore detection (unchanged) ---
+  // --- Ambient sound engine ---
+  const stopAmbientSound = useCallback(() => {
+    ambientNodesRef.current.forEach((n) => { try { n.stop(); } catch {} });
+    ambientNodesRef.current = [];
+    if (ambientCtxRef.current) { ambientCtxRef.current.close(); ambientCtxRef.current = null; }
+    ambientGainRef.current = null;
+    if (ambientTimerRef.current) { clearTimeout(ambientTimerRef.current); ambientTimerRef.current = null; }
+  }, []);
+
+  const createWhiteNoise = (ctx: AudioContext, gain: GainNode) => {
+    const bufferSize = ctx.sampleRate * 2;
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const d = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) d[i] = Math.random() * 2 - 1;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = 4000;
+    source.connect(filter).connect(gain);
+    source.start();
+    return [source];
+  };
+
+  const createRain = (ctx: AudioContext, gain: GainNode) => {
+    const bufferSize = ctx.sampleRate * 4;
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const d = buffer.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < bufferSize; i++) {
+      const white = Math.random() * 2 - 1;
+      last = (last + 0.02 * white) / 1.02;
+      d[i] = last * 3.5 + (Math.random() > 0.997 ? (Math.random() - 0.5) * 0.3 : 0);
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.value = 2500;
+    filter.Q.value = 0.5;
+    source.connect(filter).connect(gain);
+    source.start();
+    return [source];
+  };
+
+  const createOcean = (ctx: AudioContext, gain: GainNode) => {
+    const bufferSize = ctx.sampleRate * 6;
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const d = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      const t = i / ctx.sampleRate;
+      const wave = Math.sin(t * 0.4 * Math.PI * 2) * 0.5 + 0.5;
+      d[i] = (Math.random() * 2 - 1) * wave;
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = 1200;
+    source.connect(filter).connect(gain);
+    source.start();
+    return [source];
+  };
+
+  const createForest = (ctx: AudioContext, gain: GainNode) => {
+    const bufferSize = ctx.sampleRate * 4;
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const d = buffer.getChannelData(0);
+    let b0 = 0, b1 = 0, b2 = 0;
+    for (let i = 0; i < bufferSize; i++) {
+      const white = Math.random() * 2 - 1;
+      b0 = 0.99886 * b0 + white * 0.0555179;
+      b1 = 0.99332 * b1 + white * 0.0750759;
+      b2 = 0.969 * b2 + white * 0.153852;
+      d[i] = (b0 + b1 + b2 + white * 0.5362) * 0.11;
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    source.connect(gain);
+    source.start();
+    const nodes: AudioScheduledSourceNode[] = [source];
+    const birdGain = ctx.createGain();
+    birdGain.gain.value = 0.06;
+    birdGain.connect(gain);
+    for (let j = 0; j < 3; j++) {
+      const osc = ctx.createOscillator();
+      osc.type = "sine";
+      osc.frequency.value = 2000 + j * 800;
+      const lfo = ctx.createOscillator();
+      lfo.frequency.value = 3 + j;
+      const lfoG = ctx.createGain();
+      lfoG.gain.value = 200;
+      lfo.connect(lfoG).connect(osc.frequency);
+      const envG = ctx.createGain();
+      envG.gain.value = 0;
+      const now = ctx.currentTime;
+      for (let k = 0; k < 30; k++) {
+        const st = now + k * (4 + j * 2) + j;
+        envG.gain.setValueAtTime(0, st);
+        envG.gain.linearRampToValueAtTime(1, st + 0.1);
+        envG.gain.linearRampToValueAtTime(0, st + 0.3);
+      }
+      osc.connect(envG).connect(birdGain);
+      osc.start();
+      lfo.start();
+      nodes.push(osc, lfo);
+    }
+    return nodes;
+  };
+
+  const createWind = (ctx: AudioContext, gain: GainNode) => {
+    const bufferSize = ctx.sampleRate * 5;
+    const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const d = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      const t = i / ctx.sampleRate;
+      const mod = Math.sin(t * 0.2 * Math.PI * 2) * 0.3 + 0.7;
+      d[i] = (Math.random() * 2 - 1) * mod;
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.value = 800;
+    filter.Q.value = 0.3;
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 0.15;
+    const lfoG = ctx.createGain();
+    lfoG.gain.value = 400;
+    lfo.connect(lfoG).connect(filter.frequency);
+    source.connect(filter).connect(gain);
+    source.start();
+    lfo.start();
+    return [source, lfo];
+  };
+
+  const playAmbientSound = useCallback((sound: AmbientSound, volume: number, timerMin: number) => {
+    stopAmbientSound();
+    if (sound === "none") return;
+    const ctx = new AudioContext();
+    ambientCtxRef.current = ctx;
+    const masterGain = ctx.createGain();
+    masterGain.gain.value = volume * 0.6;
+    masterGain.connect(ctx.destination);
+    ambientGainRef.current = masterGain;
+    let nodes: AudioScheduledSourceNode[] = [];
+    switch (sound) {
+      case "whiteNoise": nodes = createWhiteNoise(ctx, masterGain); break;
+      case "rain": nodes = createRain(ctx, masterGain); break;
+      case "ocean": nodes = createOcean(ctx, masterGain); break;
+      case "forest": nodes = createForest(ctx, masterGain); break;
+      case "wind": nodes = createWind(ctx, masterGain); break;
+    }
+    ambientNodesRef.current = nodes;
+    if (timerMin > 0) {
+      ambientTimerRef.current = setTimeout(() => {
+        if (ambientGainRef.current && ambientCtxRef.current) {
+          ambientGainRef.current.gain.linearRampToValueAtTime(0, ambientCtxRef.current.currentTime + 10);
+          setTimeout(() => { stopAmbientSound(); setAmbientSound("none"); }, 11000);
+        }
+      }, timerMin * 60 * 1000);
+    }
+  }, [stopAmbientSound]);
+
+  // Update volume in real-time
+  useEffect(() => {
+    if (ambientGainRef.current) ambientGainRef.current.gain.value = ambientVolume * 0.6;
+  }, [ambientVolume]);
+
+  // Handle sound/timer changes
+  useEffect(() => {
+    if (ambientSound !== "none") playAmbientSound(ambientSound, ambientVolume, ambientTimer);
+    else stopAmbientSound();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ambientSound, ambientTimer]);
+
+  // Cleanup on unmount
+  useEffect(() => () => stopAmbientSound(), [stopAmbientSound]);
+
+  // --- Snore detection ---
   const detectSnore = useCallback((freqData: Uint8Array, sampleRate: number, db: number) => {
     const det = snoreDetRef.current;
     const now = Date.now();
@@ -118,7 +327,7 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
     }
   }, []);
 
-  // --- Sleep stage inference (unchanged) ---
+  // --- Sleep stage inference ---
   const inferSleepStage = useCallback((normalized: number, _db: number): SleepStage => {
     const history = noiseHistoryRef.current;
     history.push(normalized);
@@ -126,10 +335,10 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
     const recent = history.slice(-20);
     const mean = recent.reduce((a, b) => a + b, 0) / recent.length;
     const variance = recent.reduce((a, b) => a + (b - mean) ** 2, 0) / recent.length;
-    const elapsed = (Date.now() - startTimeRef.current) / 1000 / 60;
+    const elapsedMin = (Date.now() - startTimeRef.current) / 1000 / 60;
     if (normalized > 0.4 || variance > 0.02) return "awake";
     if (normalized > 0.2 || variance > 0.01) return "n1";
-    if (elapsed > 15) {
+    if (elapsedMin > 15) {
       if (normalized < 0.03 && variance < 0.001) return "n4";
       if (normalized < 0.06 && variance < 0.002) return "n3";
     }
@@ -137,7 +346,7 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
     return "n2";
   }, []);
 
-  // --- Smart alarm: play gentle rising tone ---
+  // --- Smart alarm ---
   const playAlarmSound = useCallback(() => {
     const ctx = new AudioContext();
     alarmAudioRef.current = ctx;
@@ -153,8 +362,7 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
       osc.start(ctx.currentTime + startTime);
       osc.stop(ctx.currentTime + startTime + dur);
     };
-    // Gentle melody pattern that repeats, gradually louder
-    const melody = [523, 659, 784, 659, 523]; // C5 E5 G5 E5 C5
+    const melody = [523, 659, 784, 659, 523];
     for (let round = 0; round < 6; round++) {
       const vol = Math.min(0.5, 0.05 + round * 0.08);
       melody.forEach((freq, i) => {
@@ -165,34 +373,23 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
 
   const stopAlarm = useCallback(() => {
     setAlarmRinging(false);
-    if (alarmAudioRef.current) {
-      alarmAudioRef.current.close();
-      alarmAudioRef.current = null;
-    }
+    if (alarmAudioRef.current) { alarmAudioRef.current.close(); alarmAudioRef.current = null; }
   }, []);
 
-  // --- Smart alarm check: within window + light sleep stage ---
   const checkAlarm = useCallback(() => {
     if (!alarm.enabled || alarmTriggeredRef.current) return;
     const now = new Date();
     const alarmTime = new Date();
     alarmTime.setHours(alarm.targetHour, alarm.targetMinute, 0, 0);
-    // If alarm time already passed today, it's for tomorrow
-    if (alarmTime.getTime() < startTimeRef.current) {
-      alarmTime.setDate(alarmTime.getDate() + 1);
-    }
+    if (alarmTime.getTime() < startTimeRef.current) alarmTime.setDate(alarmTime.getDate() + 1);
     const msUntilAlarm = alarmTime.getTime() - now.getTime();
     const windowMs = alarm.windowMinutes * 60 * 1000;
-
-    // Past the alarm time → force ring
     if (msUntilAlarm <= 0) {
       alarmTriggeredRef.current = true;
       setAlarmRinging(true);
       playAlarmSound();
       return;
     }
-
-    // Within the smart wake window
     if (msUntilAlarm <= windowMs) {
       const lastCycle = cyclesRef.current[cyclesRef.current.length - 1];
       const isLightSleep = lastCycle && (lastCycle.stage === "n1" || lastCycle.stage === "n2" || lastCycle.stage === "rem");
@@ -224,7 +421,6 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
     rafRef.current = requestAnimationFrame(processAudio);
   }, [detectSnore, inferSleepStage]);
 
-  // Check alarm every 10 seconds while tracking
   useEffect(() => {
     if (!isTracking || !alarm.enabled) return;
     const interval = setInterval(checkAlarm, 10000);
@@ -278,6 +474,8 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
   const stopTracking = () => {
     setIsTracking(false);
     stopAlarm();
+    stopAmbientSound();
+    setAmbientSound("none");
     if (streamRef.current) streamRef.current.getTracks().forEach((t) => t.stop());
     cancelAnimationFrame(rafRef.current);
     const duration = Math.floor((Date.now() - startTimeRef.current) / 1000);
@@ -298,6 +496,103 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
   }, [isTracking]);
 
   const alarmTimeStr = `${alarm.targetHour.toString().padStart(2, "0")}:${alarm.targetMinute.toString().padStart(2, "0")}`;
+
+  // --- Ambient Sound UI Card (shared between pre-tracking and tracking) ---
+  const AmbientSoundCard = () => (
+    <div className="glass rounded-3xl p-5 w-full max-w-xs space-y-4">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          {ambientSound !== "none" ? (
+            <Volume2 className="w-5 h-5 text-primary" />
+          ) : (
+            <VolumeX className="w-5 h-5 text-muted-foreground" />
+          )}
+          <span className="font-semibold text-foreground text-sm">助眠音效</span>
+        </div>
+        {ambientSound !== "none" && (
+          <button
+            onClick={() => setAmbientSound("none")}
+            className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+          >
+            关闭
+          </button>
+        )}
+      </div>
+
+      {/* Sound Selection Grid */}
+      <div className="grid grid-cols-5 gap-2">
+        {AMBIENT_SOUNDS.map((s) => (
+          <button
+            key={s.id}
+            onClick={() => setAmbientSound(ambientSound === s.id ? "none" : s.id)}
+            className={`flex flex-col items-center gap-1.5 py-2.5 rounded-xl transition-all ${
+              ambientSound === s.id
+                ? "bg-primary/20 text-primary ring-1 ring-primary/30"
+                : "bg-muted/50 text-muted-foreground hover:bg-muted hover:text-foreground"
+            }`}
+          >
+            {s.icon}
+            <span className="text-[10px] font-medium">{s.label}</span>
+          </button>
+        ))}
+      </div>
+
+      {/* Volume & Timer (shown when a sound is active) */}
+      <AnimatePresence>
+        {ambientSound !== "none" && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            className="overflow-hidden space-y-3"
+          >
+            {/* Volume Slider */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-muted-foreground">音量</span>
+                <span className="text-xs text-foreground font-mono">{Math.round(ambientVolume * 100)}%</span>
+              </div>
+              <Slider
+                value={[ambientVolume]}
+                onValueChange={([v]) => setAmbientVolume(v)}
+                min={0}
+                max={1}
+                step={0.05}
+                className="w-full"
+              />
+            </div>
+
+            {/* Auto-stop Timer */}
+            <div className="space-y-2">
+              <div className="flex items-center gap-1.5">
+                <Timer className="w-3.5 h-3.5 text-muted-foreground" />
+                <span className="text-xs text-muted-foreground">定时关闭</span>
+              </div>
+              <div className="flex gap-1.5 flex-wrap">
+                {TIMER_OPTIONS.map((t) => (
+                  <button
+                    key={t.value}
+                    onClick={() => setAmbientTimer(t.value)}
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-medium transition-colors ${
+                      ambientTimer === t.value
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-muted text-muted-foreground"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <p className="text-[10px] text-muted-foreground leading-relaxed">
+              助眠音效会在入睡后{ambientTimer > 0 ? ` ${ambientTimer} 分钟自动渐弱关闭` : "持续播放"}，不影响鼾声监测。
+            </p>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
 
   return (
     <div className="flex flex-col items-center justify-center min-h-screen px-6 py-12 gap-8">
@@ -331,7 +626,6 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
             <AnimatePresence>
               {alarm.enabled && (
                 <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden space-y-3">
-                  {/* Time Picker */}
                   <div className="flex items-center justify-center gap-2">
                     <select
                       value={alarm.targetHour}
@@ -353,8 +647,6 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
                       ))}
                     </select>
                   </div>
-
-                  {/* Smart Window */}
                   <div>
                     <p className="text-xs text-muted-foreground mb-2">智能唤醒窗口</p>
                     <div className="flex gap-2">
@@ -371,14 +663,16 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
                       ))}
                     </div>
                   </div>
-
                   <p className="text-[10px] text-muted-foreground leading-relaxed">
-                    闹钟将在 {alarmTimeStr} 前 {alarm.windowMinutes} 分钟内，检测到浅睡眠（N1/N2/REM）时轻柔唤醒您，让您在最佳时刻自然醒来。
+                    闹钟将在 {alarmTimeStr} 前 {alarm.windowMinutes} 分钟内，检测到浅睡眠时轻柔唤醒您。
                   </p>
                 </motion.div>
               )}
             </AnimatePresence>
           </div>
+
+          {/* Ambient Sound Card */}
+          <AmbientSoundCard />
 
           <motion.button
             onClick={startTracking}
@@ -408,9 +702,7 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
                   <Bell className="w-20 h-20 text-primary" />
                 </motion.div>
                 <h2 className="text-3xl font-bold text-foreground mt-6">早安！</h2>
-                <p className="text-muted-foreground mt-2">
-                  检测到浅睡眠，现在是最佳起床时刻
-                </p>
+                <p className="text-muted-foreground mt-2">检测到浅睡眠，现在是最佳起床时刻</p>
                 <p className="text-primary text-lg font-mono mt-1">
                   {new Date().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}
                 </p>
@@ -438,6 +730,27 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
               <AlarmClock className="w-4 h-4 text-primary" />
               <span className="text-xs text-muted-foreground">闹钟 {alarmTimeStr}</span>
               <span className="text-[10px] text-primary">智能唤醒</span>
+            </div>
+          )}
+
+          {/* Ambient sound mini control during tracking */}
+          {ambientSound !== "none" && (
+            <div className="flex items-center gap-3 glass rounded-full px-4 py-2">
+              <Volume2 className="w-4 h-4 text-primary" />
+              <span className="text-xs text-muted-foreground">
+                {AMBIENT_SOUNDS.find((s) => s.id === ambientSound)?.label}
+              </span>
+              <Slider
+                value={[ambientVolume]}
+                onValueChange={([v]) => setAmbientVolume(v)}
+                min={0}
+                max={1}
+                step={0.05}
+                className="w-20"
+              />
+              <button onClick={() => { stopAmbientSound(); setAmbientSound("none"); }}>
+                <VolumeX className="w-4 h-4 text-muted-foreground hover:text-foreground transition-colors" />
+              </button>
             </div>
           )}
 
