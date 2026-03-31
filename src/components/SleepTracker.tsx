@@ -34,6 +34,16 @@ interface AlarmConfig {
   windowMinutes: number; // wake window before alarm (e.g. 30 = wake anytime in last 30min before alarm if light sleep)
 }
 
+type AmbientSound = "none" | "whiteNoise" | "rain" | "ocean" | "forest" | "wind";
+
+const AMBIENT_SOUNDS: { id: AmbientSound; label: string; icon: React.ReactNode }[] = [
+  { id: "whiteNoise", label: "白噪音", icon: <Music className="w-5 h-5" /> },
+  { id: "rain", label: "雨声", icon: <CloudRain className="w-5 h-5" /> },
+  { id: "ocean", label: "海浪", icon: <Waves className="w-5 h-5" /> },
+  { id: "forest", label: "森林", icon: <TreePine className="w-5 h-5" /> },
+  { id: "wind", label: "微风", icon: <Wind className="w-5 h-5" /> },
+];
+
 const SleepTracker = ({ onStop }: SleepTrackerProps) => {
   const [isTracking, setIsTracking] = useState(false);
   const [elapsed, setElapsed] = useState(0);
