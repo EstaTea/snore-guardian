@@ -53,6 +53,11 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
   const [batteryDialog, setBatteryDialog] = useState<{ open: boolean; message: string }>({ open: false, message: "" });
   const [alarmRinging, setAlarmRinging] = useState(false);
 
+  // Ambient sound state
+  const [ambientSound, setAmbientSound] = useState<AmbientSound>("none");
+  const [ambientVolume, setAmbientVolume] = useState(0.5);
+  const [ambientTimer, setAmbientTimer] = useState(0); // 0 = no timer, minutes
+
   // Alarm settings
   const [alarm, setAlarm] = useState<AlarmConfig>(() => {
     const tomorrow = new Date();
@@ -70,6 +75,10 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
   const rafRef = useRef<number>(0);
   const noiseHistoryRef = useRef<number[]>([]);
   const alarmAudioRef = useRef<AudioContext | null>(null);
+  const ambientCtxRef = useRef<AudioContext | null>(null);
+  const ambientGainRef = useRef<GainNode | null>(null);
+  const ambientNodesRef = useRef<AudioScheduledSourceNode[]>([]);
+  const ambientTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const alarmTriggeredRef = useRef(false);
 
   const formatTime = (seconds: number) => {
