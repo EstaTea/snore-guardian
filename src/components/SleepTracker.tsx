@@ -85,6 +85,90 @@ const calculateSnoreSeverity = (data: SleepData): { label: string; colorClass: s
   return { label: "严重", colorClass: "text-snore" };
 };
 
+const LastSleepCard = () => {
+  const records = getRecords();
+  const lastRecord: SleepRecord | undefined = records[records.length - 1];
+
+  if (!lastRecord) {
+    return (
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="glass rounded-3xl p-5 w-full max-w-xs text-center"
+      >
+        <History className="w-6 h-6 text-muted-foreground mx-auto mb-2" />
+        <p className="text-sm text-muted-foreground">暂无睡眠记录</p>
+        <p className="text-xs text-muted-foreground mt-1">开始您的第一次睡眠监测吧</p>
+      </motion.div>
+    );
+  }
+
+  const data = lastRecord.data;
+  const score = calculateSleepScore(data);
+  const severity = calculateSnoreSeverity(data);
+  const hours = Math.floor(data.duration / 3600);
+  const minutes = Math.floor((data.duration % 3600) / 60);
+  const dateStr = new Date(data.endTime).toLocaleDateString("zh-CN", { month: "short", day: "numeric" });
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ delay: 0.2 }}
+      className="glass rounded-3xl p-5 w-full max-w-xs space-y-4"
+    >
+      <div className="flex items-center gap-2">
+        <History className="w-4 h-4 text-primary" />
+        <span className="text-xs font-medium text-muted-foreground">上一次睡眠 · {dateStr}</span>
+      </div>
+
+      <div className="flex items-center gap-4">
+        {/* Score Ring */}
+        <div className="relative w-16 h-16 shrink-0">
+          <svg viewBox="0 0 120 120" className="w-full h-full -rotate-90">
+            <circle cx="60" cy="60" r="52" fill="none" stroke="hsl(var(--border))" strokeWidth="10" />
+            <circle
+              cx="60" cy="60" r="52" fill="none"
+              stroke="hsl(var(--primary))"
+              strokeWidth="10"
+              strokeLinecap="round"
+              strokeDasharray={`${score * 3.27} 327`}
+            />
+          </svg>
+          <div className="absolute inset-0 flex flex-col items-center justify-center">
+            <span className="text-lg font-bold text-foreground leading-none">{score}</span>
+          </div>
+        </div>
+
+        <div className="flex-1 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-muted-foreground">睡眠质量</span>
+            <div className="flex items-center gap-1">
+              <Star className="w-3 h-3 text-primary" />
+              <span className="text-sm font-semibold text-foreground">{score >= 80 ? "优秀" : score >= 60 ? "良好" : "一般"}</span>
+            </div>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-muted-foreground">打鼾强度</span>
+            <span className={`text-sm font-semibold ${severity.colorClass}`}>{severity.label}</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex gap-3">
+        <div className="flex-1 bg-muted/50 rounded-xl px-3 py-2 text-center">
+          <p className="text-sm font-bold text-foreground">{hours}h {minutes}m</p>
+          <p className="text-[10px] text-muted-foreground">睡眠时长</p>
+        </div>
+        <div className="flex-1 bg-muted/50 rounded-xl px-3 py-2 text-center">
+          <p className="text-sm font-bold text-foreground">{data.snoreCount} 次</p>
+          <p className="text-[10px] text-muted-foreground">鼾声次数</p>
+        </div>
+      </div>
+    </motion.div>
+  );
+};
+
 const SleepTracker = ({ onStop }: SleepTrackerProps) => {
   const [isTracking, setIsTracking] = useState(false);
   const [elapsed, setElapsed] = useState(0);
