@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Moon, Square, AlarmClock, Bell, BellOff, Volume2, VolumeX, CloudRain, Waves, TreePine, Wind, Music, Timer } from "lucide-react";
+import { Moon, Square, AlarmClock, Bell, BellOff, Volume2, VolumeX, CloudRain, Waves, TreePine, Wind, Music, Timer, History, Star } from "lucide-react";
 import SoundWave from "./SoundWave";
 import { Slider } from "@/components/ui/slider";
-import { SleepData, SleepCyclePoint, SnoreEvent, SleepStage } from "@/types/sleep";
+import { SleepData, SleepCyclePoint, SnoreEvent, SleepStage, SleepRecord } from "@/types/sleep";
+import { getRecords } from "@/lib/sleepStorage";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -51,6 +52,122 @@ const TIMER_OPTIONS = [
   { value: 45, label: "45分钟" },
   { value: 60, label: "1小时" },
 ];
+
+const calculateSleepScore = (data: SleepData): number => {
+  const total = data.cycles.length || 1;
+  const stageCounts: Record<SleepStage, number> = { awake: 0, n1: 0, n2: 0, n3: 0, n4: 0, rem: 0 };
+  data.cycles.forEach((c) => { stageCounts[c.stage]++; });
+  const stagePcts: Record<SleepStage, number> = {} as any;
+  (Object.keys(stageCounts) as SleepStage[]).forEach((s) => {
+    stagePcts[s] = Math.round((stageCounts[s] / total) * 100);
+  });
+  const deepPct = stagePcts.n3 + stagePcts.n4;
+  const sleepHours = data.duration / 3600;
+  return Math.min(100, Math.max(0, Math.round(
+    (deepPct > 20 ? 30 : deepPct * 1.5) +
+    (stagePcts.rem > 20 ? 25 : stagePcts.rem * 1.25) +
+    (sleepHours >= 7 ? 30 : sleepHours * 4.3) +
+    (data.snoreCount < 10 ? 15 : Math.max(0, 15 - data.snoreCount * 0.3))
+  )));
+};
+
+const calculateSnoreSeverity = (data: SleepData): { label: string; colorClass: string } => {
+  if (data.snoreCount === 0) return { label: "无打鼾", colorClass: "text-sleep-n3" };
+  const mildCount = data.snoreEvents.filter((e) => e.type === "mild").length;
+  const moderateCount = data.snoreEvents.filter((e) => e.type === "moderate").length;
+  const severeCount = data.snoreEvents.filter((e) => e.type === "severe").length;
+  const totalDurationMin = data.snoreEvents.reduce((a, e) => a + e.durationMs, 0) / 60000;
+  const sleepDurationMin = data.duration / 60;
+  const snorePct = sleepDurationMin > 0 ? Math.round((totalDurationMin / sleepDurationMin) * 100) : 0;
+  const severityScore = Math.min(10, Math.round((severeCount * 3 + moderateCount * 1.5 + mildCount * 0.5) / Math.max(1, data.snoreCount) * 3 + snorePct * 0.1));
+  if (severityScore <= 3) return { label: "轻微", colorClass: "text-sleep-n2" };
+  if (severityScore <= 6) return { label: "中等", colorClass: "text-accent" };
+  return { label: "严重", colorClass: "text-snore" };
+};
+
+const LastSleepCard = () => {
+  const records = getRecords();
+  const lastRecord: SleepRecord | undefined = records[records.length - 1];
+
+  if (!lastRecord) {
+    return (
+      <motion.div
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="glass rounded-3xl p-5 w-full max-w-xs text-center"
+      >
+        <History className="w-6 h-6 text-muted-foreground mx-auto mb-2" />
+        <p className="text-sm text-muted-foreground">暂无睡眠记录</p>
+        <p className="text-xs text-muted-foreground mt-1">开始您的第一次睡眠监测吧</p>
+      </motion.div>
+    );
+  }
+
+  const data = lastRecord.data;
+  const score = calculateSleepScore(data);
+  const severity = calculateSnoreSeverity(data);
+  const hours = Math.floor(data.duration / 3600);
+  const minutes = Math.floor((data.duration % 3600) / 60);
+  const dateStr = new Date(data.endTime).toLocaleDateString("zh-CN", { month: "short", day: "numeric" });
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ delay: 0.2 }}
+      className="glass rounded-3xl p-5 w-full max-w-xs space-y-4"
+    >
+      <div className="flex items-center gap-2">
+        <History className="w-4 h-4 text-primary" />
+        <span className="text-xs font-medium text-muted-foreground">上一次睡眠 · {dateStr}</span>
+      </div>
+
+      <div className="flex items-center gap-4">
+        {/* Score Ring */}
+        <div className="relative w-16 h-16 shrink-0">
+          <svg viewBox="0 0 120 120" className="w-full h-full -rotate-90">
+            <circle cx="60" cy="60" r="52" fill="none" stroke="hsl(var(--border))" strokeWidth="10" />
+            <circle
+              cx="60" cy="60" r="52" fill="none"
+              stroke="hsl(var(--primary))"
+              strokeWidth="10"
+              strokeLinecap="round"
+              strokeDasharray={`${score * 3.27} 327`}
+            />
+          </svg>
+          <div className="absolute inset-0 flex flex-col items-center justify-center">
+            <span className="text-lg font-bold text-foreground leading-none">{score}</span>
+          </div>
+        </div>
+
+        <div className="flex-1 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-muted-foreground">睡眠质量</span>
+            <div className="flex items-center gap-1">
+              <Star className="w-3 h-3 text-primary" />
+              <span className="text-sm font-semibold text-foreground">{score >= 80 ? "优秀" : score >= 60 ? "良好" : "一般"}</span>
+            </div>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-muted-foreground">打鼾强度</span>
+            <span className={`text-sm font-semibold ${severity.colorClass}`}>{severity.label}</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex gap-3">
+        <div className="flex-1 bg-muted/50 rounded-xl px-3 py-2 text-center">
+          <p className="text-sm font-bold text-foreground">{hours}h {minutes}m</p>
+          <p className="text-[10px] text-muted-foreground">睡眠时长</p>
+        </div>
+        <div className="flex-1 bg-muted/50 rounded-xl px-3 py-2 text-center">
+          <p className="text-sm font-bold text-foreground">{data.snoreCount} 次</p>
+          <p className="text-[10px] text-muted-foreground">鼾声次数</p>
+        </div>
+      </div>
+    </motion.div>
+  );
+};
 
 const SleepTracker = ({ onStop }: SleepTrackerProps) => {
   const [isTracking, setIsTracking] = useState(false);
@@ -683,6 +800,9 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
           >
             开始睡眠
           </motion.button>
+
+          {/* Last Sleep Summary */}
+          <LastSleepCard />
         </motion.div>
       ) : (
         <motion.div className="flex flex-col items-center gap-6 w-full max-w-sm" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
