@@ -716,6 +716,9 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
           >
             开始睡眠
           </motion.button>
+
+          {/* Last Sleep Summary */}
+          <LastSleepCard />
         </motion.div>
       ) : (
         <motion.div className="flex flex-col items-center gap-6 w-full max-w-sm" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
