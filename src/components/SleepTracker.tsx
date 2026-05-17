@@ -3,7 +3,8 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Moon, Square, AlarmClock, Bell, BellOff, Volume2, VolumeX, CloudRain, Waves, TreePine, Wind, Music, Timer } from "lucide-react";
 import SoundWave from "./SoundWave";
 import { Slider } from "@/components/ui/slider";
-import { SleepData, SleepCyclePoint, SnoreEvent, SleepStage } from "@/types/sleep";
+import { SleepData, SleepCyclePoint, SnoreEvent, SleepStage, SleepRecord } from "@/types/sleep";
+import { getRecords } from "@/lib/sleepStorage";
 import {
   AlertDialog,
   AlertDialogAction,
