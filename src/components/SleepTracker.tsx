@@ -53,6 +53,38 @@ const TIMER_OPTIONS = [
   { value: 60, label: "1小时" },
 ];
 
+const calculateSleepScore = (data: SleepData): number => {
+  const total = data.cycles.length || 1;
+  const stageCounts: Record<SleepStage, number> = { awake: 0, n1: 0, n2: 0, n3: 0, n4: 0, rem: 0 };
+  data.cycles.forEach((c) => { stageCounts[c.stage]++; });
+  const stagePcts: Record<SleepStage, number> = {} as any;
+  (Object.keys(stageCounts) as SleepStage[]).forEach((s) => {
+    stagePcts[s] = Math.round((stageCounts[s] / total) * 100);
+  });
+  const deepPct = stagePcts.n3 + stagePcts.n4;
+  const sleepHours = data.duration / 3600;
+  return Math.min(100, Math.max(0, Math.round(
+    (deepPct > 20 ? 30 : deepPct * 1.5) +
+    (stagePcts.rem > 20 ? 25 : stagePcts.rem * 1.25) +
+    (sleepHours >= 7 ? 30 : sleepHours * 4.3) +
+    (data.snoreCount < 10 ? 15 : Math.max(0, 15 - data.snoreCount * 0.3))
+  )));
+};
+
+const calculateSnoreSeverity = (data: SleepData): { label: string; colorClass: string } => {
+  if (data.snoreCount === 0) return { label: "无打鼾", colorClass: "text-sleep-n3" };
+  const mildCount = data.snoreEvents.filter((e) => e.type === "mild").length;
+  const moderateCount = data.snoreEvents.filter((e) => e.type === "moderate").length;
+  const severeCount = data.snoreEvents.filter((e) => e.type === "severe").length;
+  const totalDurationMin = data.snoreEvents.reduce((a, e) => a + e.durationMs, 0) / 60000;
+  const sleepDurationMin = data.duration / 60;
+  const snorePct = sleepDurationMin > 0 ? Math.round((totalDurationMin / sleepDurationMin) * 100) : 0;
+  const severityScore = Math.min(10, Math.round((severeCount * 3 + moderateCount * 1.5 + mildCount * 0.5) / Math.max(1, data.snoreCount) * 3 + snorePct * 0.1));
+  if (severityScore <= 3) return { label: "轻微", colorClass: "text-sleep-n2" };
+  if (severityScore <= 6) return { label: "中等", colorClass: "text-accent" };
+  return { label: "严重", colorClass: "text-snore" };
+};
+
 const SleepTracker = ({ onStop }: SleepTrackerProps) => {
   const [isTracking, setIsTracking] = useState(false);
   const [elapsed, setElapsed] = useState(0);
