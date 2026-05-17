@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Moon, Square, AlarmClock, Bell, BellOff, Volume2, VolumeX, CloudRain, Waves, TreePine, Wind, Music, Timer } from "lucide-react";
+import { Moon, Square, AlarmClock, Bell, BellOff, Volume2, VolumeX, CloudRain, Waves, TreePine, Wind, Music, Timer, History, Star, Volume2 as VolumeIcon } from "lucide-react";
 import SoundWave from "./SoundWave";
 import { Slider } from "@/components/ui/slider";
 import { SleepData, SleepCyclePoint, SnoreEvent, SleepStage, SleepRecord } from "@/types/sleep";
