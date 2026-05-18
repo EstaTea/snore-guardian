@@ -375,4 +375,16 @@ function calcScore(data: SleepData): number {
   )));
 }
 
+function linearRegression(points: number[][]): { slope: number; intercept: number } {
+  const n = points.length;
+  if (n < 2) return { slope: 0, intercept: points[0]?.[1] ?? 0 };
+  const sumX = points.reduce((a, p) => a + p[0], 0);
+  const sumY = points.reduce((a, p) => a + p[1], 0);
+  const sumXY = points.reduce((a, p) => a + p[0] * p[1], 0);
+  const sumX2 = points.reduce((a, p) => a + p[0] * p[0], 0);
+  const slope = (n * sumXY - sumX * sumY) / (n * sumX2 - sumX * sumX || 1);
+  const intercept = (sumY - slope * sumX) / n;
+  return { slope, intercept };
+}
+
 export default SleepHistoryPage;
