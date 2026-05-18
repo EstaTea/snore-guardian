@@ -1,9 +1,9 @@
 import { useState, useMemo } from "react";
 import { motion } from "framer-motion";
-import { Volume2 } from "lucide-react";
+import { Volume2, GitCompare, Sparkles, ArrowUp, ArrowDown, Minus } from "lucide-react";
 import { SleepRecord } from "@/types/sleep";
 import { getRecords } from "@/lib/sleepStorage";
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LineChart, Line } from "recharts";
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LineChart, Line, ReferenceLine } from "recharts";
 
 type Period = "day" | "week" | "month" | "year" | "all";
 
