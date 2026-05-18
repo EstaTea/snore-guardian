@@ -59,6 +59,61 @@ const SnoreHistoryPage = () => {
   const allDbs = filteredRecords.flatMap((r) => r.data.snoreEvents.map((e) => e.avgDb));
   const overallAvgDb = allDbs.length > 0 ? Math.round(allDbs.reduce((a, b) => a + b, 0) / allDbs.length) : 0;
 
+  // Latest vs Previous comparison
+  const comparison = useMemo(() => {
+    if (allRecords.length < 2) return null;
+    const latest = allRecords[allRecords.length - 1].data;
+    const prev = allRecords[allRecords.length - 2].data;
+    const severeCount = (d: typeof latest) => d.snoreEvents.filter((e) => e.type === "severe").length;
+    const durationMin = (d: typeof latest) =>
+      Math.round(d.snoreEvents.reduce((a, e) => a + e.durationMs, 0) / 60000);
+    const mk = (cur: number, p: number, unit = "") => ({
+      cur: Math.round(cur), prev: Math.round(p), delta: Math.round(cur - p), unit,
+    });
+    return {
+      count: mk(latest.snoreCount, prev.snoreCount, "次"),
+      avgDb: mk(latest.avgSnoreDb, prev.avgSnoreDb, "dB"),
+      maxDb: mk(latest.maxSnoreDb, prev.maxSnoreDb, "dB"),
+      severe: mk(severeCount(latest), severeCount(prev), "次"),
+      duration: mk(durationMin(latest), durationMin(prev), "分"),
+    };
+  }, [allRecords]);
+
+  // Forecast next 7 nights using linear regression on count & avgDb
+  const forecast = useMemo(() => {
+    if (allRecords.length < 2) return null;
+    const series = allRecords.map((r, i) => ({
+      x: i,
+      count: r.data.snoreCount,
+      avgDb: r.data.avgSnoreDb,
+    }));
+    const countReg = linearRegression(series.map((s) => [s.x, s.count]));
+    const dbReg = linearRegression(series.map((s) => [s.x, s.avgDb]));
+    const startIdx = series.length;
+    const points = [];
+    for (let i = 0; i < 7; i++) {
+      const x = startIdx + i;
+      const futureDate = new Date();
+      futureDate.setDate(futureDate.getDate() + i + 1);
+      points.push({
+        date: futureDate.toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" }),
+        count: Math.max(0, Math.round(countReg.slope * x + countReg.intercept)),
+        avgDb: +Math.max(20, Math.min(90, dbReg.slope * x + dbReg.intercept)).toFixed(1),
+      });
+    }
+    const actual = allRecords.slice(-14).map((r) => ({
+      date: formatDate(r.data.startTime, "week"),
+      countActual: r.data.snoreCount,
+      dbActual: Math.round(r.data.avgSnoreDb),
+    }));
+    const combined = [
+      ...actual,
+      ...points.map((p) => ({ date: p.date, countForecast: p.count, dbForecast: p.avgDb })),
+    ];
+    return { points, combined, countTrend: countReg.slope, dbTrend: dbReg.slope };
+  }, [allRecords]);
+
+
   if (allRecords.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] text-center px-6">
