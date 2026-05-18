@@ -440,4 +440,25 @@ function linearRegression(points: number[][]): { slope: number; intercept: numbe
   return { slope, intercept };
 }
 
+interface CompareCellProps { label: string; cur: number; prev: number; delta: number; unit?: string; better: "up" | "down"; }
+function CompareCell({ label, cur, prev, delta, unit = "", better }: CompareCellProps) {
+  const isUp = delta > 0;
+  const isFlat = delta === 0;
+  const good = isFlat ? false : (better === "up" ? isUp : !isUp);
+  const color = isFlat ? "text-muted-foreground" : good ? "text-sleep-n3" : "text-snore";
+  const Icon = isFlat ? Minus : isUp ? ArrowUp : ArrowDown;
+  return (
+    <div className="glass rounded-2xl p-3">
+      <p className="text-[10px] text-muted-foreground">{label}</p>
+      <div className="flex items-baseline gap-1 mt-1">
+        <span className="text-lg font-bold text-foreground">{cur}{unit}</span>
+        <span className={`text-xs flex items-center gap-0.5 ${color}`}>
+          <Icon className="w-3 h-3" />{Math.abs(delta)}{unit}
+        </span>
+      </div>
+      <p className="text-[10px] text-muted-foreground mt-0.5">上次 {prev}{unit}</p>
+    </div>
+  );
+}
+
 export default SleepHistoryPage;
