@@ -1,11 +1,11 @@
 import { useState, useMemo } from "react";
 import { motion } from "framer-motion";
-import { Moon, Trash2, ChevronRight, TrendingDown, CalendarClock } from "lucide-react";
+import { Moon, Trash2, ChevronRight, TrendingDown, TrendingUp, CalendarClock, GitCompare, Sparkles, ArrowUp, ArrowDown, Minus } from "lucide-react";
 import { SleepRecord, SleepData } from "@/types/sleep";
 import { getRecords, deleteRecord } from "@/lib/sleepStorage";
 import {
-  AreaChart, Area, BarChart, Bar, LineChart, Line,
-  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine,
+  AreaChart, Area, BarChart, Bar, LineChart, Line, ComposedChart,
+  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, Legend,
 } from "recharts";
 
 interface Props {
