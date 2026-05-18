@@ -1,11 +1,11 @@
 import { useState, useMemo } from "react";
 import { motion } from "framer-motion";
-import { Moon, Trash2, ChevronRight, TrendingDown, CalendarClock } from "lucide-react";
+import { Moon, Trash2, ChevronRight, TrendingDown, TrendingUp, CalendarClock, GitCompare, Sparkles, ArrowUp, ArrowDown, Minus } from "lucide-react";
 import { SleepRecord, SleepData } from "@/types/sleep";
 import { getRecords, deleteRecord } from "@/lib/sleepStorage";
 import {
-  AreaChart, Area, BarChart, Bar, LineChart, Line,
-  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine,
+  AreaChart, Area, BarChart, Bar, LineChart, Line, ComposedChart,
+  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, Legend,
 } from "recharts";
 
 interface Props {
@@ -88,6 +88,46 @@ const SleepHistoryPage = ({ onViewReport }: Props) => {
     return { daysNeeded, extraPerNight, plan };
   }, [currentDebt]);
 
+  // Comparison: latest vs previous record
+  const comparison = useMemo(() => {
+    if (allSorted.length < 2) return null;
+    const latest = allSorted[allSorted.length - 1].data;
+    const prev = allSorted[allSorted.length - 2].data;
+    const mk = (cur: number, p: number, unit = "", digits = 1) => ({
+      cur: +cur.toFixed(digits), prev: +p.toFixed(digits), delta: +(cur - p).toFixed(digits), unit,
+    });
+    return {
+      hours: mk(latest.duration / 3600, prev.duration / 3600, "h"),
+      score: mk(calcScore(latest), calcScore(prev), "", 0),
+      deepPct: mk(calcDeepPct(latest), calcDeepPct(prev), "%", 0),
+      snore: mk(latest.snoreCount, prev.snoreCount, "次", 0),
+    };
+  }, [allSorted]);
+
+  // Forecast next 7 days using linear regression on score & hours
+  const forecast = useMemo(() => {
+    if (chartData.length < 2) return null;
+    const hoursReg = linearRegression(chartData.map((d, i) => [i, d.hours]));
+    const scoreReg = linearRegression(chartData.map((d, i) => [i, d.score]));
+    const startIdx = chartData.length;
+    const points = [];
+    for (let i = 0; i < 7; i++) {
+      const x = startIdx + i;
+      const futureDate = new Date();
+      futureDate.setDate(futureDate.getDate() + i + 1);
+      points.push({
+        date: futureDate.toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" }),
+        hours: +Math.max(0, Math.min(12, hoursReg.slope * x + hoursReg.intercept)).toFixed(1),
+        score: Math.round(Math.max(0, Math.min(100, scoreReg.slope * x + scoreReg.intercept))),
+      });
+    }
+    const combined = [
+      ...chartData.map((d) => ({ date: d.date, hoursActual: d.hours, scoreActual: d.score })),
+      ...points.map((p) => ({ date: p.date, hoursForecast: p.hours, scoreForecast: p.score })),
+    ];
+    return { points, combined, hoursTrend: hoursReg.slope, scoreTrend: scoreReg.slope };
+  }, [chartData]);
+
   const tooltipStyle = {
     contentStyle: { background: "hsl(230, 50%, 10%)", border: "1px solid hsl(230, 35%, 20%)", borderRadius: 12, fontSize: 12 },
     labelStyle: { color: "hsl(220, 30%, 90%)" },
@@ -121,6 +161,59 @@ const SleepHistoryPage = ({ onViewReport }: Props) => {
           </button>
         ))}
       </div>
+
+      {/* Latest vs Previous Comparison */}
+      {comparison && (
+        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="glass rounded-3xl p-5 space-y-3">
+          <h3 className="font-semibold text-foreground text-sm flex items-center gap-2">
+            <GitCompare className="w-4 h-4 text-primary" /> 最近两次睡眠对比
+          </h3>
+          <div className="grid grid-cols-2 gap-3">
+            <CompareCell label="睡眠时长" {...comparison.hours} better="up" />
+            <CompareCell label="睡眠评分" {...comparison.score} better="up" />
+            <CompareCell label="深睡占比" {...comparison.deepPct} better="up" />
+            <CompareCell label="鼾声次数" {...comparison.snore} better="down" />
+          </div>
+        </motion.div>
+      )}
+
+      {/* Sleep Trend + Forecast */}
+      {forecast && (
+        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="glass rounded-3xl p-5 space-y-3">
+          <h3 className="font-semibold text-foreground text-sm flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-primary" /> 睡眠趋势与未来7天预测
+          </h3>
+          <div className="h-44">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={forecast.combined}>
+                <CartesianGrid strokeDasharray="3 3" stroke="hsl(230, 35%, 18%)" />
+                <XAxis dataKey="date" tick={{ fill: "hsl(220, 20%, 55%)", fontSize: 10 }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fill: "hsl(220, 20%, 55%)", fontSize: 10 }} axisLine={false} tickLine={false} domain={[0, 12]} unit="h" />
+                <Tooltip {...tooltipStyle} />
+                <ReferenceLine y={IDEAL_HOURS} stroke="hsl(150, 70%, 50%)" strokeDasharray="5 5" strokeOpacity={0.5} />
+                <Line type="monotone" dataKey="hoursActual" name="实际时长" stroke="hsl(233, 90%, 65%)" strokeWidth={2} dot={{ r: 3 }} connectNulls />
+                <Line type="monotone" dataKey="hoursForecast" name="预测时长" stroke="hsl(280, 70%, 65%)" strokeWidth={2} strokeDasharray="5 5" dot={{ r: 3 }} connectNulls />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+          <div className="flex gap-4 justify-center text-xs text-muted-foreground">
+            <span className="flex items-center gap-1"><span className="w-3 h-0.5 bg-primary inline-block rounded" /> 实际</span>
+            <span className="flex items-center gap-1"><span className="w-3 h-0.5 inline-block rounded" style={{ background: "hsl(280, 70%, 65%)" }} /> 预测</span>
+          </div>
+          <div className="glass rounded-2xl p-3 text-xs text-foreground">
+            {forecast.scoreTrend > 0.5 ? (
+              <p>📈 睡眠评分呈<span className="text-sleep-n3 font-semibold">上升趋势</span>，继续保持当前作息！</p>
+            ) : forecast.scoreTrend < -0.5 ? (
+              <p>📉 睡眠评分呈<span className="text-snore font-semibold">下降趋势</span>，建议调整作息、减少咖啡因摄入。</p>
+            ) : (
+              <p>➡️ 睡眠评分基本平稳，可尝试增加深睡眠以提升整体质量。</p>
+            )}
+            <p className="text-muted-foreground mt-1">
+              预测7天后平均时长 {forecast.points[6]?.hours}h，评分 {forecast.points[6]?.score} 分。
+            </p>
+          </div>
+        </motion.div>
+      )}
 
       {/* Sleep Duration Chart */}
       {chartData.length >= 1 && (
@@ -333,6 +426,39 @@ function calcScore(data: SleepData): number {
     (sleepHours >= 7 ? 30 : sleepHours * 4.3) +
     (data.snoreCount < 10 ? 15 : Math.max(0, 15 - data.snoreCount * 0.3))
   )));
+}
+
+function linearRegression(points: number[][]): { slope: number; intercept: number } {
+  const n = points.length;
+  if (n < 2) return { slope: 0, intercept: points[0]?.[1] ?? 0 };
+  const sumX = points.reduce((a, p) => a + p[0], 0);
+  const sumY = points.reduce((a, p) => a + p[1], 0);
+  const sumXY = points.reduce((a, p) => a + p[0] * p[1], 0);
+  const sumX2 = points.reduce((a, p) => a + p[0] * p[0], 0);
+  const slope = (n * sumXY - sumX * sumY) / (n * sumX2 - sumX * sumX || 1);
+  const intercept = (sumY - slope * sumX) / n;
+  return { slope, intercept };
+}
+
+interface CompareCellProps { label: string; cur: number; prev: number; delta: number; unit?: string; better: "up" | "down"; }
+function CompareCell({ label, cur, prev, delta, unit = "", better }: CompareCellProps) {
+  const isUp = delta > 0;
+  const isFlat = delta === 0;
+  const good = isFlat ? false : (better === "up" ? isUp : !isUp);
+  const color = isFlat ? "text-muted-foreground" : good ? "text-sleep-n3" : "text-snore";
+  const Icon = isFlat ? Minus : isUp ? ArrowUp : ArrowDown;
+  return (
+    <div className="glass rounded-2xl p-3">
+      <p className="text-[10px] text-muted-foreground">{label}</p>
+      <div className="flex items-baseline gap-1 mt-1">
+        <span className="text-lg font-bold text-foreground">{cur}{unit}</span>
+        <span className={`text-xs flex items-center gap-0.5 ${color}`}>
+          <Icon className="w-3 h-3" />{Math.abs(delta)}{unit}
+        </span>
+      </div>
+      <p className="text-[10px] text-muted-foreground mt-0.5">上次 {prev}{unit}</p>
+    </div>
+  );
 }
 
 export default SleepHistoryPage;
