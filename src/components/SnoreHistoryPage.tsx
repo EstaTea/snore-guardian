@@ -302,4 +302,38 @@ function formatDate(timestamp: number, period: Period): string {
   return d.toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" });
 }
 
+interface SnoreCompareCellProps { label: string; cur: number; prev: number; delta: number; unit?: string; }
+function SnoreCompareCell({ label, cur, prev, delta, unit = "" }: SnoreCompareCellProps) {
+  const isUp = delta > 0;
+  const isFlat = delta === 0;
+  // For snore, down is better
+  const good = isFlat ? false : !isUp;
+  const color = isFlat ? "text-muted-foreground" : good ? "text-sleep-n3" : "text-snore";
+  const Icon = isFlat ? Minus : isUp ? ArrowUp : ArrowDown;
+  return (
+    <div className="glass rounded-2xl p-3">
+      <p className="text-[10px] text-muted-foreground">{label}</p>
+      <div className="flex items-baseline gap-1 mt-1">
+        <span className="text-lg font-bold text-foreground">{cur}{unit}</span>
+        <span className={`text-xs flex items-center gap-0.5 ${color}`}>
+          <Icon className="w-3 h-3" />{Math.abs(delta)}{unit}
+        </span>
+      </div>
+      <p className="text-[10px] text-muted-foreground mt-0.5">上次 {prev}{unit}</p>
+    </div>
+  );
+}
+
+function linearRegression(points: number[][]): { slope: number; intercept: number } {
+  const n = points.length;
+  if (n < 2) return { slope: 0, intercept: points[0]?.[1] ?? 0 };
+  const sumX = points.reduce((a, p) => a + p[0], 0);
+  const sumY = points.reduce((a, p) => a + p[1], 0);
+  const sumXY = points.reduce((a, p) => a + p[0] * p[1], 0);
+  const sumX2 = points.reduce((a, p) => a + p[0] * p[0], 0);
+  const slope = (n * sumXY - sumX * sumY) / (n * sumX2 - sumX * sumX || 1);
+  const intercept = (sumY - slope * sumX) / n;
+  return { slope, intercept };
+}
+
 export default SnoreHistoryPage;
