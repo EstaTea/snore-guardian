@@ -162,6 +162,59 @@ const SleepHistoryPage = ({ onViewReport }: Props) => {
         ))}
       </div>
 
+      {/* Latest vs Previous Comparison */}
+      {comparison && (
+        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="glass rounded-3xl p-5 space-y-3">
+          <h3 className="font-semibold text-foreground text-sm flex items-center gap-2">
+            <GitCompare className="w-4 h-4 text-primary" /> 最近两次睡眠对比
+          </h3>
+          <div className="grid grid-cols-2 gap-3">
+            <CompareCell label="睡眠时长" {...comparison.hours} better="up" />
+            <CompareCell label="睡眠评分" {...comparison.score} better="up" />
+            <CompareCell label="深睡占比" {...comparison.deepPct} better="up" />
+            <CompareCell label="鼾声次数" {...comparison.snore} better="down" />
+          </div>
+        </motion.div>
+      )}
+
+      {/* Sleep Trend + Forecast */}
+      {forecast && (
+        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="glass rounded-3xl p-5 space-y-3">
+          <h3 className="font-semibold text-foreground text-sm flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-primary" /> 睡眠趋势与未来7天预测
+          </h3>
+          <div className="h-44">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={forecast.combined}>
+                <CartesianGrid strokeDasharray="3 3" stroke="hsl(230, 35%, 18%)" />
+                <XAxis dataKey="date" tick={{ fill: "hsl(220, 20%, 55%)", fontSize: 10 }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fill: "hsl(220, 20%, 55%)", fontSize: 10 }} axisLine={false} tickLine={false} domain={[0, 12]} unit="h" />
+                <Tooltip {...tooltipStyle} />
+                <ReferenceLine y={IDEAL_HOURS} stroke="hsl(150, 70%, 50%)" strokeDasharray="5 5" strokeOpacity={0.5} />
+                <Line type="monotone" dataKey="hoursActual" name="实际时长" stroke="hsl(233, 90%, 65%)" strokeWidth={2} dot={{ r: 3 }} connectNulls />
+                <Line type="monotone" dataKey="hoursForecast" name="预测时长" stroke="hsl(280, 70%, 65%)" strokeWidth={2} strokeDasharray="5 5" dot={{ r: 3 }} connectNulls />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+          <div className="flex gap-4 justify-center text-xs text-muted-foreground">
+            <span className="flex items-center gap-1"><span className="w-3 h-0.5 bg-primary inline-block rounded" /> 实际</span>
+            <span className="flex items-center gap-1"><span className="w-3 h-0.5 inline-block rounded" style={{ background: "hsl(280, 70%, 65%)" }} /> 预测</span>
+          </div>
+          <div className="glass rounded-2xl p-3 text-xs text-foreground">
+            {forecast.scoreTrend > 0.5 ? (
+              <p>📈 睡眠评分呈<span className="text-sleep-n3 font-semibold">上升趋势</span>，继续保持当前作息！</p>
+            ) : forecast.scoreTrend < -0.5 ? (
+              <p>📉 睡眠评分呈<span className="text-snore font-semibold">下降趋势</span>，建议调整作息、减少咖啡因摄入。</p>
+            ) : (
+              <p>➡️ 睡眠评分基本平稳，可尝试增加深睡眠以提升整体质量。</p>
+            )}
+            <p className="text-muted-foreground mt-1">
+              预测7天后平均时长 {forecast.points[6]?.hours}h，评分 {forecast.points[6]?.score} 分。
+            </p>
+          </div>
+        </motion.div>
+      )}
+
       {/* Sleep Duration Chart */}
       {chartData.length >= 1 && (
         <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="glass rounded-3xl p-5 space-y-3">
