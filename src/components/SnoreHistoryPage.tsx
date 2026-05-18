@@ -159,6 +159,62 @@ const SnoreHistoryPage = () => {
         </div>
       </div>
 
+      {/* Latest vs Previous Comparison */}
+      {comparison && (
+        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="glass rounded-3xl p-5 space-y-3">
+          <h3 className="font-semibold text-foreground text-sm flex items-center gap-2">
+            <GitCompare className="w-4 h-4 text-primary" /> 最近两次打鼾对比
+          </h3>
+          <div className="grid grid-cols-2 gap-3">
+            <SnoreCompareCell label="鼾声次数" {...comparison.count} />
+            <SnoreCompareCell label="平均分贝" {...comparison.avgDb} />
+            <SnoreCompareCell label="最大分贝" {...comparison.maxDb} />
+            <SnoreCompareCell label="严重鼾声" {...comparison.severe} />
+          </div>
+          <p className="text-[10px] text-muted-foreground text-center">↓ 下降为好</p>
+        </motion.div>
+      )}
+
+      {/* Trend + Forecast */}
+      {forecast && (
+        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="glass rounded-3xl p-5 space-y-3">
+          <h3 className="font-semibold text-foreground text-sm flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-primary" /> 打鼾趋势与未来7天预测
+          </h3>
+          <div className="h-44">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={forecast.combined}>
+                <CartesianGrid strokeDasharray="3 3" stroke="hsl(230, 35%, 18%)" />
+                <XAxis dataKey="date" tick={{ fill: "hsl(220, 20%, 55%)", fontSize: 10 }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fill: "hsl(220, 20%, 55%)", fontSize: 10 }} axisLine={false} tickLine={false} />
+                <Tooltip
+                  contentStyle={{ background: "hsl(230, 50%, 10%)", border: "1px solid hsl(230, 35%, 20%)", borderRadius: 12, fontSize: 12 }}
+                  labelStyle={{ color: "hsl(220, 30%, 90%)" }}
+                />
+                <Line type="monotone" dataKey="countActual" name="实际次数" stroke="hsl(0, 75%, 55%)" strokeWidth={2} dot={{ r: 3 }} connectNulls />
+                <Line type="monotone" dataKey="countForecast" name="预测次数" stroke="hsl(280, 70%, 65%)" strokeWidth={2} strokeDasharray="5 5" dot={{ r: 3 }} connectNulls />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+          <div className="flex gap-4 justify-center text-xs text-muted-foreground">
+            <span className="flex items-center gap-1"><span className="w-3 h-0.5 bg-snore inline-block rounded" /> 实际</span>
+            <span className="flex items-center gap-1"><span className="w-3 h-0.5 inline-block rounded" style={{ background: "hsl(280, 70%, 65%)" }} /> 预测</span>
+          </div>
+          <div className="glass rounded-2xl p-3 text-xs text-foreground">
+            {forecast.countTrend < -0.3 ? (
+              <p>📉 鼾声次数呈<span className="text-sleep-n3 font-semibold">下降趋势</span>，作息或习惯调整见效中！</p>
+            ) : forecast.countTrend > 0.3 ? (
+              <p>📈 鼾声次数呈<span className="text-snore font-semibold">上升趋势</span>，建议侧睡、控制体重、睡前避免饮酒。</p>
+            ) : (
+              <p>➡️ 鼾声水平基本稳定，可尝试调整睡姿进一步改善。</p>
+            )}
+            <p className="text-muted-foreground mt-1">
+              预测7天后约 {forecast.points[6]?.count} 次/晚，平均 {forecast.points[6]?.avgDb} dB。
+            </p>
+          </div>
+        </motion.div>
+      )}
+
       {/* Snore Count Chart */}
       {snoreCountData.length >= 1 && (
         <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="glass rounded-3xl p-5 space-y-3">
