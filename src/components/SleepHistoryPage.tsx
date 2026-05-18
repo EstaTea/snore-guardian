@@ -88,6 +88,46 @@ const SleepHistoryPage = ({ onViewReport }: Props) => {
     return { daysNeeded, extraPerNight, plan };
   }, [currentDebt]);
 
+  // Comparison: latest vs previous record
+  const comparison = useMemo(() => {
+    if (allSorted.length < 2) return null;
+    const latest = allSorted[allSorted.length - 1].data;
+    const prev = allSorted[allSorted.length - 2].data;
+    const mk = (cur: number, p: number, unit = "", digits = 1) => ({
+      cur: +cur.toFixed(digits), prev: +p.toFixed(digits), delta: +(cur - p).toFixed(digits), unit,
+    });
+    return {
+      hours: mk(latest.duration / 3600, prev.duration / 3600, "h"),
+      score: mk(calcScore(latest), calcScore(prev), "", 0),
+      deepPct: mk(calcDeepPct(latest), calcDeepPct(prev), "%", 0),
+      snore: mk(latest.snoreCount, prev.snoreCount, "次", 0),
+    };
+  }, [allSorted]);
+
+  // Forecast next 7 days using linear regression on score & hours
+  const forecast = useMemo(() => {
+    if (chartData.length < 2) return null;
+    const hoursReg = linearRegression(chartData.map((d, i) => [i, d.hours]));
+    const scoreReg = linearRegression(chartData.map((d, i) => [i, d.score]));
+    const startIdx = chartData.length;
+    const points = [];
+    for (let i = 0; i < 7; i++) {
+      const x = startIdx + i;
+      const futureDate = new Date();
+      futureDate.setDate(futureDate.getDate() + i + 1);
+      points.push({
+        date: futureDate.toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" }),
+        hours: +Math.max(0, Math.min(12, hoursReg.slope * x + hoursReg.intercept)).toFixed(1),
+        score: Math.round(Math.max(0, Math.min(100, scoreReg.slope * x + scoreReg.intercept))),
+      });
+    }
+    const combined = [
+      ...chartData.map((d) => ({ date: d.date, hoursActual: d.hours, scoreActual: d.score })),
+      ...points.map((p) => ({ date: p.date, hoursForecast: p.hours, scoreForecast: p.score })),
+    ];
+    return { points, combined, hoursTrend: hoursReg.slope, scoreTrend: scoreReg.slope };
+  }, [chartData]);
+
   const tooltipStyle = {
     contentStyle: { background: "hsl(230, 50%, 10%)", border: "1px solid hsl(230, 35%, 20%)", borderRadius: 12, fontSize: 12 },
     labelStyle: { color: "hsl(220, 30%, 90%)" },
