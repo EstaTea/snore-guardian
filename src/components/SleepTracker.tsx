@@ -5,6 +5,10 @@ import SoundWave from "./SoundWave";
 import { Slider } from "@/components/ui/slider";
 import { SleepData, SleepCyclePoint, SnoreEvent, SleepStage, SleepRecord } from "@/types/sleep";
 import { getRecords } from "@/lib/sleepStorage";
+import { acquireMonitoringResources } from "@/lib/monitoringResources";
+import { Button } from "@/components/ui/button";
+import { Link } from "react-router-dom";
+import { toast } from "sonner";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -171,6 +175,8 @@ const LastSleepCard = () => {
 
 const SleepTracker = ({ onStop }: SleepTrackerProps) => {
   const [isTracking, setIsTracking] = useState(false);
+  const [isStarting, setIsStarting] = useState(false);
+  const [screenAwake, setScreenAwake] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [soundLevel, setSoundLevel] = useState(0);
   const [currentDb, setCurrentDb] = useState(0);
@@ -194,6 +200,9 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
   const snoreDetRef = useRef<SnoreDetectionState>({ isSnoring: false, snoreStartTime: 0, snoreDbs: [], recentPeaks: [], silenceFrames: 0 });
   const analyserRef = useRef<AnalyserNode | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const monitoringCtxRef = useRef<AudioContext | null>(null);
+  const releaseResourcesRef = useRef<(() => void) | null>(null);
+  const startControllerRef = useRef<AbortController | null>(null);
   const rafRef = useRef<number>(0);
   const noiseHistoryRef = useRef<number[]>([]);
   const alarmAudioRef = useRef<AudioContext | null>(null);
@@ -202,6 +211,24 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
   const ambientNodesRef = useRef<AudioScheduledSourceNode[]>([]);
   const ambientTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const alarmTriggeredRef = useRef(false);
+
+  const releaseMonitoring = useCallback(() => {
+    startControllerRef.current?.abort();
+    releaseResourcesRef.current?.();
+    releaseResourcesRef.current = null;
+    streamRef.current = null;
+    cancelAnimationFrame(rafRef.current);
+    analyserRef.current = null;
+    const ctx = monitoringCtxRef.current;
+    monitoringCtxRef.current = null;
+    if (ctx && ctx.state !== "closed") void ctx.close().catch(() => undefined);
+  }, []);
+
+  useEffect(() => () => {
+    releaseMonitoring();
+    const ctx = alarmAudioRef.current;
+    if (ctx && ctx.state !== "closed") void ctx.close().catch(() => undefined);
+  }, [releaseMonitoring]);
 
   const formatTime = (seconds: number) => {
     const h = Math.floor(seconds / 3600);
@@ -545,10 +572,19 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
   }, [isTracking, alarm.enabled, checkAlarm]);
 
   const doStartTracking = async () => {
+    if (startControllerRef.current && !startControllerRef.current.signal.aborted) return;
+    const controller = new AbortController();
+    startControllerRef.current = controller;
+    setIsStarting(true);
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const resources = await acquireMonitoringResources(controller.signal);
+      const { stream } = resources;
+      releaseResourcesRef.current = resources.release;
       streamRef.current = stream;
       const ctx = new AudioContext();
+      monitoringCtxRef.current = ctx;
+      await ctx.resume();
+      if (controller.signal.aborted) { releaseMonitoring(); return; }
       const source = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 1024;
@@ -561,15 +597,28 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
       noiseHistoryRef.current = [];
       alarmTriggeredRef.current = false;
       setIsTracking(true);
+      setScreenAwake(resources.screenAwake);
+      setElapsed(0);
+      if (resources.native && !resources.screenAwake) toast.warning("屏幕常亮未启用，请避免锁屏并连接充电器。");
       setSnoreCount(0);
       setAlarmRinging(false);
       rafRef.current = requestAnimationFrame(processAudio);
-    } catch {
-      alert("请允许麦克风访问权限以开始睡眠监测");
+    } catch (error) {
+      const cancelled = controller.signal.aborted;
+      releaseMonitoring();
+      if (!cancelled) {
+        const name = error instanceof Error ? error.name : "";
+        toast.error(name === "NotAllowedError"
+          ? "麦克风权限未开启，请在系统或浏览器设置中允许访问后重试。"
+          : "无法启动麦克风，请确认设备支持声音采集且麦克风未被其他应用占用。");
+      }
+    } finally {
+      if (!controller.signal.aborted) setIsStarting(false);
     }
   };
 
   const startTracking = async () => {
+    if (isStarting || isTracking) return;
     try {
       const battery = await (navigator as any).getBattery?.();
       if (battery) {
@@ -593,8 +642,8 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
     stopAlarm();
     stopAmbientSound();
     setAmbientSound("none");
-    if (streamRef.current) streamRef.current.getTracks().forEach((t) => t.stop());
-    cancelAnimationFrame(rafRef.current);
+    releaseMonitoring();
+    setScreenAwake(false);
     const duration = Math.floor((Date.now() - startTimeRef.current) / 1000);
     const allSnoreDbs = snoreEventsRef.current.map((e) => e.avgDb);
     const avgSnoreDb = allSnoreDbs.length > 0 ? Math.round(allSnoreDbs.reduce((a, b) => a + b, 0) / allSnoreDbs.length) : 0;
@@ -712,7 +761,7 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
   );
 
   return (
-    <div className="flex flex-col items-center justify-center min-h-screen px-6 py-12 gap-8">
+    <div className="flex flex-col items-center justify-center min-h-screen px-6 pt-12 pb-28 gap-8">
       {!isTracking ? (
         <motion.div className="flex flex-col items-center gap-6" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
           <Moon className="w-16 h-16 text-primary" />
@@ -791,18 +840,17 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
           {/* Ambient Sound Card */}
           <AmbientSoundCard />
 
-          <motion.button
+          <Button
             onClick={startTracking}
-            className="w-40 h-40 rounded-full flex items-center justify-center text-primary-foreground text-lg font-semibold glow-pulse"
-            style={{ background: "var(--gradient-primary)" }}
-            whileTap={{ scale: 0.95 }}
-            whileHover={{ scale: 1.05 }}
+            disabled={isStarting}
+            className="w-40 h-40 rounded-full text-lg font-semibold glow-pulse"
           >
-            开始睡眠
-          </motion.button>
+            {isStarting ? "正在开启…" : "开始睡眠"}
+          </Button>
 
           {/* Last Sleep Summary */}
           <LastSleepCard />
+          <Button asChild variant="link" size="sm"><Link to="/privacy">隐私政策</Link></Button>
         </motion.div>
       ) : (
         <motion.div className="flex flex-col items-center gap-6 w-full max-w-sm" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
@@ -842,6 +890,7 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
           </AnimatePresence>
 
           <p className="text-muted-foreground text-sm">正在监测中…</p>
+          {screenAwake && <p className="text-xs text-primary">屏幕常亮已开启</p>}
           <p className="text-5xl font-light text-foreground tracking-wider font-mono">{formatTime(elapsed)}</p>
 
           {/* Alarm indicator */}
@@ -887,9 +936,9 @@ const SleepTracker = ({ onStop }: SleepTrackerProps) => {
             </div>
           </div>
 
-          <motion.button onClick={stopTracking} className="mt-8 w-20 h-20 rounded-full bg-destructive flex items-center justify-center" whileTap={{ scale: 0.9 }}>
+          <Button aria-label="停止睡眠监测" variant="destructive" onClick={stopTracking} className="mt-8 w-20 h-20 rounded-full">
             <Square className="w-8 h-8 text-destructive-foreground" fill="currentColor" />
-          </motion.button>
+          </Button>
           <p className="text-muted-foreground text-sm">点击停止</p>
         </motion.div>
       )}
