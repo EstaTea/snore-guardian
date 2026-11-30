@@ -45,8 +45,8 @@ export default function Privacy() {
         <ShieldCheck className="w-9 h-9 text-primary" />
         <h1 className="text-3xl font-bold">隐私政策</h1>
         <p className="text-muted-foreground">鼾声守护 · Snore Guardian</p>
-        <p className="text-sm text-accent">待完善模板：运营者及联系信息尚未确认，不应直接作为最终发布政策。</p>
-        <p className="text-sm text-muted-foreground">模板更新日期：2026年11月29日 · 生效日期：正式发布时填写</p>
+        <p className="text-sm text-accent">待完善模板：运营者及联系信息已确认，生效日期仍待填写，正式发布前请确认政策内容。</p>
+        <p className="text-sm text-muted-foreground">模板更新日期：2026年11月30日 · 生效日期：正式发布时填写</p>
       </header>
       {sections.map((section) => (
         <section key={section.title} className="space-y-3">
@@ -59,7 +59,7 @@ export default function Privacy() {
       ))}
       <section className="space-y-3 border-t border-border pt-6 pb-8">
         <h2 className="text-lg font-semibold">9. 联系我们</h2>
-        <p className="text-sm text-muted-foreground">运营者：待确认<br />隐私联系邮箱：待提供</p>
+        <p className="text-sm text-muted-foreground">运营者：Chen Yuqing<br />隐私联系邮箱：<a className="text-primary underline break-all" href="mailto:283656314@qq.com">283656314@qq.com</a></p>
       </section>
     </main>
   );

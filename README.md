@@ -28,7 +28,7 @@ npx cap open ios
 
 ## 隐私政策
 
-应用首页可打开 `/privacy`。发布后地址为 `https://snore-guardian.lovable.app/privacy`。这是模板，运营者、联系邮箱及生效日期必须确认后再提交审核。模板按当前开启的 Lovable 网页访问统计和点击统计撰写；更改统计或采集行为时需同步更新。没有 Cookie 选择横幅；Global Privacy Control 会限制互动统计，基本访问统计仍计数且不使用 Cookie。
+应用首页可打开 `/privacy`。发布后地址为 `https://snore-guardian.lovable.app/privacy`。运营者与联系邮箱已确认并填写；政策仍为模板，生效日期及政策内容需在正式发布前确认后再提交审核。模板按当前开启的 Lovable 网页访问统计和点击统计撰写；更改统计或采集行为时需同步更新。没有 Cookie 选择横幅；Global Privacy Control 会限制互动统计，基本访问统计仍计数且不使用 Cookie。
 
 ## 发布 App Store 前
 
