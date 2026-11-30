@@ -4,7 +4,11 @@
 
 ## 在 Mac 上更新并运行 iOS
 
+可直接解压导出的源码 ZIP，也可以在 Lovable「项目设置 → Git」连接自己的 GitHub 仓库后，下载最新代码。ZIP 是导出时的快照，之后不会自动更新。源码包不是可直接安装的 `.ipa`，也不包含生成的 Xcode 工程；iOS 工程在 Mac 上创建。
+
 先从已连接的 GitHub 仓库下载或更新最新代码。需要 Xcode、对应 Capacitor 8 的受支持 Node.js（22+）以及 Python 3（iOS 配置脚本使用）。
+
+解压后，在 Mac 的终端进入包含 `package.json` 的 `snore-guardian` 文件夹，再执行下面的命令。使用 ZIP 时，无需先连接 GitHub。
 
 ```bash
 npm install

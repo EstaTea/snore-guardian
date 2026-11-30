@@ -10,7 +10,8 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "ios:prepare": "node scripts/prepare-ios.mjs"
   },
   "dependencies": {
     "@capacitor-community/keep-awake": "^8.0.1",
